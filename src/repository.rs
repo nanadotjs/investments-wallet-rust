@@ -16,21 +16,28 @@ impl Repository {
     pub async fn list_assets(&self) -> sqlx::Result<Vec<Asset>> {
         sqlx::query_as!(
             Asset,
-            "SELECT id, name, unit_value
-             FROM assets;"
+            "SELECT id, name, unit_value, quantity
+             FROM assets
+             ORDER BY id;"
         )
         .fetch_all(&self.db)
         .await
     }
 
-    pub async fn create_asset(&self, name: String, unit_value: f64) -> sqlx::Result<Asset> {
+    pub async fn create_asset(
+        &self,
+        name: String,
+        unit_value: f64,
+        quantity: f64,
+    ) -> sqlx::Result<Asset> {
         sqlx::query_as!(
             Asset,
-            "INSERT INTO assets (name, unit_value)
-             VALUES ($1, $2)
-             RETURNING id, name, unit_value;",
+            "INSERT INTO assets (name, unit_value, quantity)
+             VALUES ($1, $2, $3)
+             RETURNING id, name, unit_value, quantity;",
             name,
-            unit_value
+            unit_value,
+            quantity
         )
         .fetch_one(&self.db)
         .await
@@ -41,17 +48,20 @@ impl Repository {
         asset_id: i64,
         name: Option<String>,
         unit_value: Option<f64>,
+        quantity: Option<f64>,
     ) -> sqlx::Result<Option<Asset>> {
         sqlx::query_as!(
             Asset,
             "UPDATE assets
              SET name=COALESCE($2, name),
-                 unit_value=COALESCE($3, unit_value)
+                 unit_value=COALESCE($3, unit_value),
+                 quantity=COALESCE($4, quantity)
              WHERE id=$1
-             RETURNING id, name, unit_value;",
+             RETURNING id, name, unit_value, quantity;",
             asset_id,
             name,
-            unit_value
+            unit_value,
+            quantity
         )
         .fetch_optional(&self.db)
         .await

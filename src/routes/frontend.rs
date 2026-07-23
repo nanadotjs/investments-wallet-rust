@@ -18,6 +18,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(index))
         .route("/login", get(login_page).post(login))
+        .route("/logout", get(logout))
 }
 
 #[derive(Template)]
@@ -53,9 +54,83 @@ async fn login(
     Ok((jar.add(cookie), Redirect::to("/")))
 }
 
-async fn index(maybe_user: Option<User>) -> Result<Response, AppError> {
-    match maybe_user {
-        Some(user) => Ok(Html(format!("Hello, {}", user.username())).into_response()),
-        None => Ok(Redirect::to("/login").into_response()),
+async fn logout(jar: CookieJar) -> impl IntoResponse {
+    (jar.remove(Cookie::from("token")), Redirect::to("/login"))
+}
+
+/// Linha da tabela do dashboard, com valores já formatados para exibição.
+struct AssetRow {
+    id: i64,
+    name: String,
+    unit_value: String,
+    quantity: String,
+    subtotal: String,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard.html")]
+struct DashboardPage {
+    username: String,
+    assets: Vec<AssetRow>,
+    asset_count: usize,
+    total: String,
+}
+
+/// Formata um valor monetário no padrão 1.234,56 (pt-BR).
+fn format_money(value: f64) -> String {
+    let formatted = format!("{value:.2}");
+    let (integer, decimals) = formatted.split_once('.').unwrap_or((&formatted, "00"));
+
+    let negative = integer.starts_with('-');
+    let digits = integer.trim_start_matches('-');
+
+    let mut grouped = String::new();
+    let bytes = digits.as_bytes();
+    for (idx, byte) in bytes.iter().enumerate() {
+        if idx > 0 && (bytes.len() - idx) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(*byte as char);
     }
+
+    let sign = if negative { "-" } else { "" };
+    format!("{sign}{grouped},{decimals}")
+}
+
+/// Formata a quantidade removendo casas decimais desnecessárias.
+fn format_quantity(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value}")
+    }
+}
+
+async fn index(maybe_user: Option<User>, repository: Repository) -> Result<Response, AppError> {
+    let Some(user) = maybe_user else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+
+    let assets = repository.list_assets().await?;
+    let total: f64 = assets.iter().map(|asset| asset.subtotal()).sum();
+
+    let rows = assets
+        .iter()
+        .map(|asset| AssetRow {
+            id: asset.id,
+            name: asset.name.clone(),
+            unit_value: format_money(asset.unit_value),
+            quantity: format_quantity(asset.quantity),
+            subtotal: format_money(asset.subtotal()),
+        })
+        .collect::<Vec<_>>();
+
+    let page = DashboardPage {
+        username: user.username().clone(),
+        asset_count: rows.len(),
+        assets: rows,
+        total: format_money(total),
+    };
+
+    Ok(Html(page.render()?).into_response())
 }

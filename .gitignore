@@ -1,1 +1,4 @@
 /target
+
+# Variáveis de ambiente (contêm segredos como a connection string do banco)
+.env

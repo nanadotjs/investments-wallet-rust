@@ -22,6 +22,8 @@ async fn list_assets(repostiory: Repository) -> Result<Json<Vec<Asset>>, AppErro
 struct CreateAssetRequest {
     name: String,
     unit_value: f64,
+    #[serde(default)]
+    quantity: f64,
 }
 
 #[tracing::instrument(skip_all)]
@@ -31,7 +33,7 @@ async fn create_asset(
     Json(request): Json<CreateAssetRequest>,
 ) -> Result<Json<Asset>, AppError> {
     let new_asset = repostiory
-        .create_asset(request.name, request.unit_value)
+        .create_asset(request.name, request.unit_value, request.quantity)
         .await?;
 
     Ok(Json(new_asset))
@@ -42,6 +44,7 @@ struct UpdateAssetRequest {
     id: i64,
     name: Option<String>,
     unit_value: Option<f64>,
+    quantity: Option<f64>,
 }
 
 #[tracing::instrument(skip_all)]
@@ -51,7 +54,12 @@ async fn update_asset(
     Json(request): Json<UpdateAssetRequest>,
 ) -> Result<Json<Asset>, AppError> {
     match repostiory
-        .update_asset(request.id, request.name, request.unit_value)
+        .update_asset(
+            request.id,
+            request.name,
+            request.unit_value,
+            request.quantity,
+        )
         .await?
     {
         Some(updated_asset) => Ok(Json(updated_asset)),
@@ -70,6 +78,7 @@ mod tests {
         let request = CreateAssetRequest {
             name: "Bitcoin".to_string(),
             unit_value: 10.0,
+            quantity: 3.0,
         };
         let Json(new_asset) = create_asset(Admin, db.into(), Json(request))
             .await
@@ -78,6 +87,8 @@ mod tests {
         assert_eq!(new_asset.id, 1);
         assert_eq!(new_asset.name, "Bitcoin");
         assert_eq!(new_asset.unit_value, 10.0);
+        assert_eq!(new_asset.quantity, 3.0);
+        assert_eq!(new_asset.subtotal(), 30.0);
 
         insta::assert_json_snapshot!(new_asset);
     }
@@ -98,6 +109,7 @@ mod tests {
             id: 1,
             name: Some("Ethereum".to_string()),
             unit_value: Some(20.0),
+            quantity: Some(5.0),
         };
 
         let Json(updated_asset) = update_asset(Admin, db.into(), Json(request))
@@ -107,6 +119,7 @@ mod tests {
         assert_eq!(updated_asset.id, 1);
         assert_eq!(updated_asset.name, "Ethereum");
         assert_eq!(updated_asset.unit_value, 20.0);
+        assert_eq!(updated_asset.quantity, 5.0);
 
         insta::assert_json_snapshot!(updated_asset);
     }
